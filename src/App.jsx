@@ -1,768 +1,685 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import * as THREE from "three";
+import Lenis from "lenis";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-// ── Portfolio Data ──────────────────────────────────────────────────────────
-const P = {
+gsap.registerPlugin(ScrollTrigger);
+
+// ── Content ───────────────────────────────────────────────────────────────────
+const CONTENT = {
   name: "Kevin Loun",
-  title: "Software Engineer",
-  subtitle: "Backend · Financial Systems · Full-Stack",
-  location: "Denver, CO",
-  github: "https://github.com/KvnLun",
-  email: "kvn.loun@gmail.com",
-  linkedin: "https://linkedin.com/in/kevin-loun/",
-  about: `Java Financial Services Engineer with hands-on experience building and supporting backend systems in Java-based environments. Experienced in developing and maintaining web services and microservices, with a growing focus on Spring Boot, REST APIs, and full-stack development. Background in mainframe COBOL systems, now transitioning toward modern Java and cloud-native architectures.`,
+  firstName: "Kevin",
+  location: "Denver, CO · USA",
+  role: "Software Engineer",
+  about: "Java Financial Services Engineer building backend systems that power modern banking. Focused on Spring Boot microservices, REST APIs, and full-stack development with React.",
 
-  skills: {
-    Languages: ["Java", "COBOL", "JavaScript", "Python", "SQL"],
-    Backend:   ["Spring Boot", "REST APIs", "Microservices", "Node.js"],
-    Frontend:  ["React", "HTML/CSS", "Tailwind", "Three.js"],
-    Data:      ["MongoDB", "PostgreSQL", "Apache Airflow", "Docker"],
-    Tools:     ["Git", "Maven", "Railway", "Vercel", "VS Code"],
-    Legacy:    ["Mainframe", "JCL", "VSAM", "CICS"],
-  },
+  services: [
+    "Java & Spring Boot",
+    "REST APIs & Microservices",
+    "React & Full-Stack",
+    "PostgreSQL & MongoDB",
+    "COBOL & Legacy Systems",
+  ],
 
   projects: [
     {
       name: "GitKev",
       tech: ["Java"],
-      desc: "Custom Git implementation supporting init, hash-object, add, commit, log, checkout, status, and .gitignore — built from scratch to understand VCS internals.",
-      color: "#00d4ff",
+      desc: "Custom Git implementation supporting init, hash-object, add, commit, log, checkout, status, and .gitignore — built from scratch to understand VCS internals deeply.",
     },
     {
       name: "Banking App",
       tech: ["Java", "Spring Boot", "MongoDB"],
-      desc: "Local banking REST API with embedded documents, service layers, and exception handling. Demonstrates SQL-to-NoSQL bridging in a financial context.",
-      color: "#bd93f9",
+      desc: "Local banking REST API with embedded documents, service layers, and exception handling. SQL-to-NoSQL bridging in a financial context.",
     },
     {
       name: "DashBoard",
       tech: ["React", "Spring Boot", "PostgreSQL"],
-      desc: "Full-stack dashboard deployed on Railway + Vercel. Features data visualization and a clean component architecture.",
-      color: "#50fa7b",
+      desc: "Full-stack dashboard deployed on Railway + Vercel with data visualization and clean component architecture.",
     },
     {
       name: "Portfolio Site",
       tech: ["React", "Three.js"],
-      desc: "Immersive 3D developer portfolio with WebGL particle systems, interactive geometry, and scroll-driven animations.",
-      color: "#ff79c6",
+      desc: "Immersive 3D developer portfolio with WebGL grid floor shader, holographic overlays, and scroll-driven animations.",
     },
     {
       name: "Weather Pipeline",
-      tech: ["Python", "Apache Airflow", "Docker"],
-      desc: "Data engineering pipeline for ingesting and processing weather data using Airflow DAGs orchestrated in Docker containers.",
-      color: "#ffb86c",
+      tech: ["Python", "Airflow", "Docker"],
+      desc: "Data engineering pipeline for ingesting weather data using Airflow DAGs orchestrated in Docker containers.",
     },
   ],
 
-  experience: [
-    {
-      role: "Software Engineer",
-      company: "FirstBank",
-      period: "2024 — Present",
-      points: [
-        "Develop and support Java-based backend services in a financial services environment, focusing on Spring Boot and REST APIs",
-        "Maintain and troubleshoot microservices and web service integrations across distributed systems",
-        "Bridge mainframe COBOL, VSAM, and JCL workflows with modern Java and API-driven architectures",
-        "Collaborate on incident response and system reliability for critical banking systems",
-      ],
-    },
-  ],
-
-  education: [
-    {
-      degree: "B.A. Computer Science & Mathematics",
-      school: "Pomona College",
-      period: "2020 — 2024",
-      highlights: [
-        "Systems analysis, database design, and software development",
-        "Data structures, algorithms, machine learning, computational statistics",
-        "Foundational skills in Java, SQL, and Python",
-      ],
-    },
-  ],
+  contact: {
+    email: "kvn.loun@gmail.com",
+    github: "github.com/KvnLun",
+    linkedin: "linkedin.com/in/kevin-loun/",
+  },
 };
 
-// ── Three.js Scene ──────────────────────────────────────────────────────────
-function initThreeScene(canvas) {
+// ── GLSL Shaders ──────────────────────────────────────────────────────────────
+const GRID_VERT = /* glsl */`
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  uniform float uTime;
+  uniform float uProgress;
+
+  #define CURVE     0.04
+  #define CURVE_MIN 0.04
+
+  void main() {
+    vUv = uv;
+    vec3 pos = position;
+
+    float uvXCenter = 0.5;
+    float distToUXCenter = abs(uv.x - uvXCenter);
+    float xWeight = distToUXCenter * 2.0;
+
+    float dist = sqrt(pos.x * pos.x * xWeight + pos.z * pos.z);
+    float curve = pow(dist, 2.0);
+
+    vec2 bottomCenter = vec2(0.5, 0.0);
+    float distToBottomCenter = distance(uv, bottomCenter);
+    curve *= distToBottomCenter;
+
+    pos.y += (curve * CURVE_MIN) + (curve * CURVE * uProgress);
+
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+    vNormal = normal;
+  }
+`;
+
+const GRID_FRAG = /* glsl */`
+  #define CELLS      18.0
+  #define LINE_WIDTH  0.01
+
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform float uProgress;
+  uniform vec3  uColor;
+  uniform vec3  uLineColor;
+  uniform float uOpacity;
+
+  void main() {
+    vec2 coord = vUv * CELLS;
+    coord.y += uTime * 0.35;
+
+    vec2 grid = fract(coord);
+
+    float lineX = step(1.0 - LINE_WIDTH, grid.x) + step(grid.x, LINE_WIDTH);
+    float lineY = step(1.0 - LINE_WIDTH, grid.y) + step(grid.y, LINE_WIDTH);
+
+    float dots  = lineX * lineY;
+    float lines = max(lineX, lineY) * 0.1;
+    float pattern = clamp(dots + lines, 0.0, 1.0);
+
+    float edgeFadeRange = mix(0.25, 0.5, uProgress);
+    float dist  = distance(vUv, vec2(0.5, 0.5));
+    float alpha = 1.0 - smoothstep(edgeFadeRange, edgeFadeRange + 0.15, dist);
+
+    float centerShadow = smoothstep(0.4, 0.0, dist);
+    vec3  shadowColor  = vec3(0.0, 0.0, 0.075);
+
+    vec3 color = mix(uColor, uLineColor, pattern);
+    color = mix(color, shadowColor, centerShadow * 0.5);
+
+    gl_FragColor = vec4(color, uOpacity * alpha);
+  }
+`;
+
+const DARK_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const DARK_FRAG = /* glsl */`
+  varying vec2 vUv;
+  uniform sampler2D uTexture;
+  uniform vec3  uVignetteColor;
+  uniform vec2  uRectCenter;
+  uniform vec2  uRectSize;
+  uniform float uRadius;
+  uniform float uAspect;
+  uniform float uOpacity;
+
+  float sdRoundedRect(vec2 uv, vec2 center, vec2 halfSize, float r) {
+    vec2 q = abs(uv - center) - halfSize + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  }
+
+  void main() {
+    vec4 tex = texture2D(uTexture, vUv);
+
+    float vigDist  = distance(vUv, vec2(0.5));
+    float vignette = smoothstep(0.3, 0.78, vigDist);
+    vec3  color    = mix(tex.rgb, uVignetteColor, vignette);
+
+    vec2  aspectUv     = vec2(vUv.x * uAspect, vUv.y);
+    vec2  aspectCenter = vec2(uRectCenter.x * uAspect, uRectCenter.y);
+    vec2  aspectHalf   = vec2(uRectSize.x * 0.5 * uAspect, uRectSize.y * 0.5);
+    float d            = sdRoundedRect(aspectUv, aspectCenter, aspectHalf, uRadius);
+    float rectAlpha    = 1.0 - smoothstep(-0.003, 0.003, d);
+
+    gl_FragColor = vec4(color, uOpacity * rectAlpha);
+  }
+`;
+
+// ── Three.js Scene ────────────────────────────────────────────────────────────
+function initScene(canvas, onScrollProgress) {
   const W = window.innerWidth;
   const H = window.innerHeight;
 
+  // Renderer
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(W, H);
-  renderer.setClearColor(0x050510, 1);
+  renderer.setClearColor(0x080818, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 1.0;
 
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x050510, 0.018);
+  // Render target for dark-plane post effect
+  const rt = new THREE.WebGLRenderTarget(W, H);
 
-  const camera = new THREE.PerspectiveCamera(65, W / H, 0.1, 200);
-  camera.position.set(0, 0, 8);
+  // Scene + camera
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, W / H, 0.1, 100);
+  camera.position.set(0, 3.5, 11);
+  camera.lookAt(0, 0, 0);
 
-  // ── Galaxy Particles ──────────────────────────────────────────────────
-  const COUNT = 9000;
-  const gPositions = new Float32Array(COUNT * 3);
-  const gColors    = new Float32Array(COUNT * 3);
-  const gSizes     = new Float32Array(COUNT);
-  const BRANCHES   = 3;
-  const SPIN       = 1.2;
-  const RANDOMNESS = 0.25;
+  // Parallax group
+  const parallaxGroup = new THREE.Group();
+  parallaxGroup.add(camera);
+  scene.add(parallaxGroup);
 
-  const c1 = new THREE.Color("#00d4ff");
-  const c2 = new THREE.Color("#bd93f9");
+  // ── Lights ──────────────────────────────────────────────────────────────
+  scene.add(new THREE.AmbientLight(0x112244, 4));
+  const ptCyan = new THREE.PointLight(0x34bfff, 20, 30);
+  ptCyan.position.set(3, 5, 6);
+  scene.add(ptCyan);
+  const ptOrange = new THREE.PointLight(0xff8400, 12, 25);
+  ptOrange.position.set(-4, 2, 4);
+  scene.add(ptOrange);
+  const ptBack = new THREE.PointLight(0x263c70, 10, 20);
+  ptBack.position.set(0, 6, -4);
+  scene.add(ptBack);
 
-  for (let i = 0; i < COUNT; i++) {
-    const r      = Math.random() * 18;
-    const branch = (i % BRANCHES) / BRANCHES * Math.PI * 2;
-    const spin   = r * SPIN;
-    const rx     = (Math.random() ** 3) * RANDOMNESS * r * (Math.random() < 0.5 ? 1 : -1);
-    const ry     = (Math.random() ** 3) * RANDOMNESS * r * (Math.random() < 0.5 ? 1 : -1) * 0.4;
-    const rz     = (Math.random() ** 3) * RANDOMNESS * r * (Math.random() < 0.5 ? 1 : -1);
-
-    gPositions[i*3]   = Math.cos(branch + spin) * r + rx;
-    gPositions[i*3+1] = ry;
-    gPositions[i*3+2] = Math.sin(branch + spin) * r + rz;
-
-    const mixColor = c1.clone().lerp(c2, r / 18);
-    gColors[i*3]   = mixColor.r;
-    gColors[i*3+1] = mixColor.g;
-    gColors[i*3+2] = mixColor.b;
-    gSizes[i]      = Math.random() * 2 + 0.5;
-  }
-
-  const galaxyGeom = new THREE.BufferGeometry();
-  galaxyGeom.setAttribute("position", new THREE.BufferAttribute(gPositions, 3));
-  galaxyGeom.setAttribute("color",    new THREE.BufferAttribute(gColors, 3));
-  galaxyGeom.setAttribute("size",     new THREE.BufferAttribute(gSizes, 1));
-
-  const galaxyMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: renderer.getPixelRatio() } },
-    vertexShader: `
-      attribute float size;
-      attribute vec3 color;
-      varying vec3 vColor;
-      uniform float uTime;
-      uniform float uPixelRatio;
-      void main() {
-        vColor = color;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = size * uPixelRatio * (80.0 / -mvPos.z);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      void main() {
-        float d = distance(gl_PointCoord, vec2(0.5));
-        if (d > 0.5) discard;
-        float alpha = 1.0 - smoothstep(0.2, 0.5, d);
-        gl_FragColor = vec4(vColor, alpha * 0.85);
-      }
-    `,
-    transparent: true,
-    vertexColors: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+  // ── Grid Floor ──────────────────────────────────────────────────────────
+  const gridGeom = new THREE.PlaneGeometry(18, 18, 40, 40);
+  gridGeom.rotateX(-Math.PI / 2);
+  const gridMat = new THREE.ShaderMaterial({
+    vertexShader:   GRID_VERT,
+    fragmentShader: GRID_FRAG,
+    transparent:    true,
+    depthWrite:     false,
+    uniforms: {
+      uTime:      { value: 0 },
+      uProgress:  { value: 0 },
+      uColor:     { value: new THREE.Color(0x07071a) },
+      uLineColor: { value: new THREE.Color(0x1a4888) },
+      uOpacity:   { value: 0.0 },
+    },
   });
+  const gridMesh = new THREE.Mesh(gridGeom, gridMat);
+  gridMesh.position.y = -0.4;
+  scene.add(gridMesh);
 
-  const galaxy = new THREE.Points(galaxyGeom, galaxyMat);
-  galaxy.rotation.x = 0.3;
-  scene.add(galaxy);
+  // ── Desk Scene (box primitives) ──────────────────────────────────────────
+  const roomGroup = new THREE.Group();
+  scene.add(roomGroup);
 
-  // ── Background Stars ──────────────────────────────────────────────────
-  const starCount = 3000;
-  const starPos   = new Float32Array(starCount * 3);
-  for (let i = 0; i < starCount * 3; i++) starPos[i] = (Math.random() - 0.5) * 150;
-  const starGeom = new THREE.BufferGeometry();
-  starGeom.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
-  const starMat  = new THREE.PointsMaterial({ size: 0.05, color: 0xffffff, transparent: true, opacity: 0.6 });
-  scene.add(new THREE.Points(starGeom, starMat));
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x3d2b1f, metalness: 0.1, roughness: 0.85 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x111122, metalness: 0.4, roughness: 0.6 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0x34bfff, emissive: 0x1166aa, emissiveIntensity: 0.8, metalness: 0.9, roughness: 0.1 });
+  const screenMat = new THREE.MeshStandardMaterial({ color: 0x0a1a2e, emissive: 0x003366, emissiveIntensity: 1.5 });
 
-  // ── Floating Geometry ─────────────────────────────────────────────────
-  const makeWireframeMesh = (geom, color) => {
-    const mat  = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.4 });
-    const mesh = new THREE.Mesh(geom, mat);
-    return mesh;
-  };
-  const makeSolidMesh = (geom, color, emissive) => {
-    const mat  = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: 0.4, metalness: 0.8, roughness: 0.15 });
-    const mesh = new THREE.Mesh(geom, mat);
-    return mesh;
-  };
+  // Desk surface
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(6, 0.12, 2.5), woodMat);
+  desk.position.set(0, 0, 0);
+  roomGroup.add(desk);
 
-  // Torus knot — hero focus
-  const torusKnot = makeSolidMesh(
-    new THREE.TorusKnotGeometry(0.9, 0.28, 120, 20),
-    0x00d4ff, 0x003850
-  );
-  torusKnot.position.set(3.2, 0.2, 1.5);
-  scene.add(torusKnot);
-
-  // Wireframe icosahedron
-  const ico = makeWireframeMesh(new THREE.IcosahedronGeometry(1.1, 1), 0xbd93f9);
-  ico.position.set(-3.0, 0.8, 0.5);
-  scene.add(ico);
-
-  // Solid octahedron
-  const octa = makeSolidMesh(
-    new THREE.OctahedronGeometry(0.7),
-    0xff79c6, 0x330022
-  );
-  octa.position.set(2.0, -2.0, -1.0);
-  scene.add(octa);
-
-  // Wireframe dodecahedron
-  const dodeca = makeWireframeMesh(new THREE.DodecahedronGeometry(0.8), 0x50fa7b);
-  dodeca.position.set(-2.2, -1.8, 0.5);
-  scene.add(dodeca);
-
-  // Small floating spheres
-  const floaters = [];
-  const floaterData = [
-    { pos: [1.5, 2.5, -0.5], r: 0.15, color: 0x00d4ff },
-    { pos: [-1.5, 1.5, 0.5], r: 0.12, color: 0xbd93f9 },
-    { pos: [0.5, -2.0, 0.8], r: 0.1,  color: 0xff79c6 },
-    { pos: [-0.8, -1.0, 1.5], r: 0.08, color: 0x50fa7b },
-    { pos: [3.0, -0.5, -1.0], r: 0.18, color: 0xffb86c },
-  ];
-  for (const d of floaterData) {
-    const m = new THREE.Mesh(
-      new THREE.SphereGeometry(d.r, 8, 8),
-      new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: 0.7, metalness: 1, roughness: 0 })
-    );
-    m.position.set(...d.pos);
-    scene.add(m);
-    floaters.push(m);
+  // Desk legs
+  for (const [x, z] of [[-2.8, -1.1], [2.8, -1.1], [-2.8, 1.1], [2.8, 1.1]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.0, 0.1), darkMat);
+    leg.position.set(x, -1.0, z);
+    roomGroup.add(leg);
   }
 
-  // ── Lights ────────────────────────────────────────────────────────────
-  scene.add(new THREE.AmbientLight(0x112244, 3));
-  const pL1 = new THREE.PointLight(0x00d4ff, 15, 30);
-  pL1.position.set(3, 3, 5);
-  scene.add(pL1);
-  const pL2 = new THREE.PointLight(0xbd93f9, 10, 30);
-  pL2.position.set(-3, -2, 4);
-  scene.add(pL2);
-  const pL3 = new THREE.PointLight(0xff79c6, 8, 20);
-  pL3.position.set(0, -3, 2);
-  scene.add(pL3);
+  // Main monitor
+  const monBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.55, 0.08), darkMat);
+  monBase.position.set(0, 1.0, -0.8);
+  roomGroup.add(monBase);
+  const monScreen = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.38, 0.02), screenMat);
+  monScreen.position.set(0, 1.0, -0.76);
+  roomGroup.add(monScreen);
+  const monStand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), darkMat);
+  monStand.position.set(0, 0.31, -0.8);
+  roomGroup.add(monStand);
+  const monBase2 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.3), darkMat);
+  monBase2.position.set(0, 0.06, -0.8);
+  roomGroup.add(monBase2);
 
-  // ── Mouse / Scroll State ──────────────────────────────────────────────
-  let mouse  = { x: 0, y: 0 };
-  let target = { x: 0, y: 0 };
-  let scrollY = window.scrollY;
+  // Side monitor (left)
+  const sideMon = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 0.08), darkMat);
+  sideMon.position.set(-2.3, 0.75, -0.5);
+  sideMon.rotation.y = 0.35;
+  roomGroup.add(sideMon);
+  const sideScreen = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.9, 0.02), screenMat);
+  sideScreen.position.set(-2.27, 0.75, -0.45);
+  sideScreen.rotation.y = 0.35;
+  roomGroup.add(sideScreen);
+
+  // Keyboard
+  const kb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.45), darkMat);
+  kb.position.set(0.1, 0.08, 0.6);
+  roomGroup.add(kb);
+
+  // Mouse
+  const mouse = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.28), darkMat);
+  mouse.position.set(0.95, 0.07, 0.6);
+  roomGroup.add(mouse);
+
+  // Pen cup / small objects
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.35, 8), darkMat);
+  cup.position.set(2.5, 0.24, 0.0);
+  roomGroup.add(cup);
+
+  // Book stack
+  for (let i = 0; i < 3; i++) {
+    const bookMat = new THREE.MeshStandardMaterial({ color: [0x263c70, 0x2d2a24, 0x0086bb][i], roughness: 0.9 });
+    const book = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05 + i * 0.01, 0.4), bookMat);
+    book.position.set(-2.5, 0.1 + i * 0.06, 0.2);
+    book.rotation.y = (i - 1) * 0.05;
+    roomGroup.add(book);
+  }
+
+  // Cyan accent LED strip
+  const ledGeom = new THREE.BoxGeometry(5.8, 0.02, 0.04);
+  const led = new THREE.Mesh(ledGeom, glowMat);
+  led.position.set(0, -0.04, -1.1);
+  roomGroup.add(led);
+
+  // Small floating hologram (avatar proxy - glowing sphere above desk)
+  const hologramGroup = new THREE.Group();
+  hologramGroup.position.set(0, 3.5, -1);
+  scene.add(hologramGroup);
+
+  const innerSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 32, 32),
+    new THREE.MeshStandardMaterial({ color: 0x34bfff, emissive: 0x003366, emissiveIntensity: 0.6, metalness: 0.9, roughness: 0.1, transparent: true, opacity: 0.85 })
+  );
+  hologramGroup.add(innerSphere);
+
+  const outerWire = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.72, 1),
+    new THREE.MeshBasicMaterial({ color: 0x34bfff, wireframe: true, transparent: true, opacity: 0.25 })
+  );
+  hologramGroup.add(outerWire);
+
+  // Floating ring
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.0, 0.01, 8, 80),
+    new THREE.MeshStandardMaterial({ color: 0x34bfff, emissive: 0x34bfff, emissiveIntensity: 1.5, transparent: true, opacity: 0.6 })
+  );
+  ring.rotation.x = Math.PI / 2;
+  hologramGroup.add(ring);
+
+  // Floating lab particles
+  const particleCount = 600;
+  const pPos = new Float32Array(particleCount * 3);
+  for (let i = 0; i < particleCount; i++) {
+    pPos[i*3]   = (Math.random() - 0.5) * 14;
+    pPos[i*3+1] = (Math.random() - 0.5) * 8 + 2;
+    pPos[i*3+2] = (Math.random() - 0.5) * 10;
+  }
+  const pGeom = new THREE.BufferGeometry();
+  pGeom.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+  const pMesh = new THREE.Points(pGeom, new THREE.PointsMaterial({
+    size: 0.04, color: 0x34bfff, transparent: true, opacity: 0.5,
+    sizeAttenuation: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  scene.add(pMesh);
+
+  // ── Dark Plane Overlay ───────────────────────────────────────────────────
+  const darkScene  = new THREE.Scene();
+  const darkCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const darkMesh   = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      vertexShader:   DARK_VERT,
+      fragmentShader: DARK_FRAG,
+      transparent:    true,
+      depthTest:      false,
+      uniforms: {
+        uTexture:      { value: rt.texture },
+        uVignetteColor: { value: new THREE.Color(0x000f3d) },
+        uRectCenter:   { value: new THREE.Vector2(0.5, 0.5) },
+        uRectSize:     { value: new THREE.Vector2(0.9, 0.85) },
+        uRadius:       { value: 0.05 },
+        uAspect:       { value: W / H },
+        uOpacity:      { value: 0.0 },
+      },
+    })
+  );
+  darkScene.add(darkMesh);
+
+  // ── Mouse parallax ───────────────────────────────────────────────────────
+  const cursor = { x: 0, y: 0 };
+  const target = { x: 0, y: 0 };
+  const PARALLAX = 0.35;
 
   const onMouse = (e) => {
-    target.x = (e.clientX / window.innerWidth  - 0.5) * 2;
-    target.y = (e.clientY / window.innerHeight - 0.5) * -2;
+    target.x = (e.clientX / window.innerWidth  - 0.5) * PARALLAX;
+    target.y = (e.clientY / window.innerHeight - 0.5) * PARALLAX * -1;
   };
-  const onScroll = () => { scrollY = window.scrollY; };
   window.addEventListener("mousemove", onMouse);
-  window.addEventListener("scroll",    onScroll);
 
-  // ── Animation Loop ────────────────────────────────────────────────────
+  // ── Scroll state ─────────────────────────────────────────────────────────
+  let scrollPct  = 0;
+  let gridOpacity = 0;
+
+  // ── Camera waypoints ─────────────────────────────────────────────────────
+  // 0 = hero, 1 = about, 2 = contact
+  const CAM_WAYPOINTS = [
+    { pos: [0, 3.5, 11], lookAt: [0, 0.5, 0] },   // hero
+    { pos: [0, 2.8, 9.5], lookAt: [0, 0.2, 0] },   // about
+    { pos: [0.5, 4.0, 12], lookAt: [0, 0.5, 0] },  // contact
+  ];
+  const camPos = { x: CAM_WAYPOINTS[0].pos[0], y: CAM_WAYPOINTS[0].pos[1], z: CAM_WAYPOINTS[0].pos[2] };
+  const camLook = { x: CAM_WAYPOINTS[0].lookAt[0], y: CAM_WAYPOINTS[0].lookAt[1], z: CAM_WAYPOINTS[0].lookAt[2] };
+
+  // ── Chair scroll rotation (matches original) ─────────────────────────────
+  let chairScrollRot = 0;
+
+  // ── Render loop ──────────────────────────────────────────────────────────
   const clock = new THREE.Clock();
   let raf;
+  const lookAtVec = new THREE.Vector3();
 
-  const animate = () => {
-    raf = requestAnimationFrame(animate);
+  const tick = () => {
+    raf = requestAnimationFrame(tick);
     const t = clock.getElapsedTime();
 
-    galaxyMat.uniforms.uTime.value = t;
+    // Smooth mouse
+    cursor.x += (target.x - cursor.x) * 0.05;
+    cursor.y += (target.y - cursor.y) * 0.05;
 
-    // Smooth mouse lerp
-    mouse.x += (target.x - mouse.x) * 0.04;
-    mouse.y += (target.y - mouse.y) * 0.04;
+    // Parallax group
+    parallaxGroup.position.x += (cursor.x - parallaxGroup.position.x) * 0.08;
+    parallaxGroup.position.y += (cursor.y - parallaxGroup.position.y) * 0.08;
 
-    // Galaxy slow rotation
-    galaxy.rotation.y = t * 0.03;
+    // Grid time
+    gridMat.uniforms.uTime.value = t;
+    gridMat.uniforms.uOpacity.value += (gridOpacity - gridMat.uniforms.uOpacity.value) * 0.05;
 
-    // Floating geometry rotation
-    torusKnot.rotation.x = t * 0.28;
-    torusKnot.rotation.y = t * 0.18;
-    ico.rotation.x       = t * 0.15;
-    ico.rotation.z       = t * 0.22;
-    octa.rotation.x      = t * 0.25;
-    octa.rotation.y      = t * 0.35;
-    dodeca.rotation.y    = t * 0.18;
-    dodeca.rotation.z    = t * 0.12;
+    // Hologram animation
+    innerSphere.rotation.y = t * 0.4;
+    outerWire.rotation.x   = t * 0.2;
+    outerWire.rotation.y   = t * 0.35;
+    hologramGroup.position.y = 3.5 + Math.sin(t * 0.8) * 0.12;
+    ring.rotation.z = t * 0.5;
 
-    // Float up/down
-    torusKnot.position.y = 0.2  + Math.sin(t * 0.6)         * 0.35;
-    ico.position.y       = 0.8  + Math.sin(t * 0.5 + 1.2)   * 0.3;
-    octa.position.y      = -2.0 + Math.sin(t * 0.7 + 2.5)   * 0.25;
-    dodeca.position.y    = -1.8 + Math.sin(t * 0.45 + 0.8)  * 0.28;
+    // Particles drift
+    pMesh.rotation.y = t * 0.01;
 
-    // Floaters pulse
-    for (let i = 0; i < floaters.length; i++) {
-      floaters[i].position.y += Math.sin(t * 0.8 + i * 1.3) * 0.003;
-      const s = 1 + Math.sin(t * 1.5 + i) * 0.1;
-      floaters[i].scale.setScalar(s);
-    }
+    // Light pulse
+    ptCyan.intensity   = 20 + Math.sin(t * 1.2) * 4;
+    ptOrange.intensity = 12 + Math.sin(t * 0.8 + 1) * 3;
 
-    // Light animation
-    pL1.position.x = Math.sin(t * 0.5) * 4 + 2;
-    pL1.position.y = Math.cos(t * 0.4) * 3 + 2;
-    pL2.position.x = Math.cos(t * 0.6) * 4 - 2;
-    pL2.position.y = Math.sin(t * 0.35) * 3 - 1;
+    // Camera lerp
+    camera.position.x += (camPos.x - camera.position.x) * 0.04;
+    camera.position.y += (camPos.y - camera.position.y) * 0.04;
+    camera.position.z += (camPos.z - camera.position.z) * 0.04;
+    lookAtVec.x += (camLook.x - lookAtVec.x) * 0.04;
+    lookAtVec.y += (camLook.y - lookAtVec.y) * 0.04;
+    lookAtVec.z += (camLook.z - lookAtVec.z) * 0.04;
+    camera.lookAt(lookAtVec);
 
-    // Camera parallax from mouse
-    const scrollPct = scrollY / Math.max(1, document.body.scrollHeight - window.innerHeight);
-    const camTargetX = mouse.x * 0.6;
-    const camTargetY = mouse.y * 0.4 + scrollPct * -1.5;
-    const camTargetZ = 8 - scrollPct * 3;
-
-    camera.position.x += (camTargetX - camera.position.x) * 0.05;
-    camera.position.y += (camTargetY - camera.position.y) * 0.05;
-    camera.position.z += (camTargetZ - camera.position.z) * 0.05;
-    camera.lookAt(0, 0, 0);
-
+    // Render to RT then overlay dark plane
+    renderer.setRenderTarget(rt);
     renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+
+    if (darkMesh.material.uniforms.uOpacity.value > 0.01) {
+      renderer.render(darkScene, darkCamera);
+    } else {
+      renderer.render(scene, camera);
+    }
   };
 
-  animate();
+  tick();
 
-  // ── Resize ────────────────────────────────────────────────────────────
+  // ── External update fn ───────────────────────────────────────────────────
+  const updateScroll = (pct, aboutPct, contactPct) => {
+    scrollPct = pct;
+    gridOpacity = Math.min(1, aboutPct * 2.5);
+    gridMat.uniforms.uProgress.value = aboutPct;
+    gridMat.uniforms.uOpacity.value   = gridOpacity;
+
+    // Camera waypoint blend
+    if (contactPct > 0) {
+      const w = Math.min(contactPct * 2, 1);
+      camPos.x = THREE.MathUtils.lerp(CAM_WAYPOINTS[1].pos[0], CAM_WAYPOINTS[2].pos[0], w);
+      camPos.y = THREE.MathUtils.lerp(CAM_WAYPOINTS[1].pos[1], CAM_WAYPOINTS[2].pos[1], w);
+      camPos.z = THREE.MathUtils.lerp(CAM_WAYPOINTS[1].pos[2], CAM_WAYPOINTS[2].pos[2], w);
+    } else if (aboutPct > 0) {
+      const w = Math.min(aboutPct * 2, 1);
+      camPos.x = THREE.MathUtils.lerp(CAM_WAYPOINTS[0].pos[0], CAM_WAYPOINTS[1].pos[0], w);
+      camPos.y = THREE.MathUtils.lerp(CAM_WAYPOINTS[0].pos[1], CAM_WAYPOINTS[1].pos[1], w);
+      camPos.z = THREE.MathUtils.lerp(CAM_WAYPOINTS[0].pos[2], CAM_WAYPOINTS[1].pos[2], w);
+    } else {
+      camPos.x = CAM_WAYPOINTS[0].pos[0];
+      camPos.y = CAM_WAYPOINTS[0].pos[1];
+      camPos.z = CAM_WAYPOINTS[0].pos[2];
+    }
+
+    // Dark overlay for transitions
+    const transitionStrength = Math.max(0, Math.min(1, (pct - 0.15) * 5));
+    darkMesh.material.uniforms.uOpacity.value = transitionStrength * 0.7;
+  };
+
+  // ── Resize ───────────────────────────────────────────────────────────────
   const onResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    galaxyMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    rt.setSize(w, h);
+    darkMesh.material.uniforms.uAspect.value = w / h;
   };
   window.addEventListener("resize", onResize);
 
-  return () => {
-    cancelAnimationFrame(raf);
-    window.removeEventListener("mousemove", onMouse);
-    window.removeEventListener("scroll",    onScroll);
-    window.removeEventListener("resize",    onResize);
-    renderer.dispose();
+  return {
+    updateScroll,
+    destroy: () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("mousemove", onMouse);
+      window.removeEventListener("resize",    onResize);
+      renderer.dispose();
+      rt.dispose();
+    },
   };
 }
 
-// ── Hooks ────────────────────────────────────────────────────────────────────
-function useReveal() {
+// ── Components ────────────────────────────────────────────────────────────────
+function Preloader({ onDone }) {
+  const [count, setCount] = useState(0);
+  const [hidden, setHidden] = useState(false);
+
   useEffect(() => {
-    const els = document.querySelectorAll(".reveal, .reveal-left, .reveal-right");
-    const obs = new IntersectionObserver(
-      (entries) => entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("visible"); }),
-      { threshold: 0.12 }
-    );
-    els.forEach(el => obs.observe(el));
-    return () => obs.disconnect();
-  });
+    let current = 0;
+    const total = 100;
+    const duration = 1800;
+    const stepTime = duration / total;
+
+    const iv = setInterval(() => {
+      current += 1;
+      setCount(current);
+      if (current >= total) {
+        clearInterval(iv);
+        setTimeout(() => {
+          setHidden(true);
+          setTimeout(onDone, 650);
+        }, 200);
+      }
+    }, stepTime);
+
+    return () => clearInterval(iv);
+  }, [onDone]);
+
+  return (
+    <div id="preloader" className={hidden ? "hidden" : ""}>
+      <div className="progress-bar" style={{ width: `${count}%` }} />
+      <div className="count">{String(count).padStart(2, "0")}</div>
+    </div>
+  );
 }
 
-// ── Sub-components ────────────────────────────────────────────────────────────
-
-function Nav({ active }) {
-  const links = ["about", "skills", "projects", "experience", "contact"];
+function Banner({ text, animated = true }) {
+  const repeated = Array(6).fill(null);
   return (
-    <nav style={{
-      position: "fixed", top: 0, left: 0, right: 0, zIndex: 100,
-      display: "flex", justifyContent: "space-between", alignItems: "center",
-      padding: "18px 40px",
-      background: "rgba(5,5,16,0.6)",
-      backdropFilter: "blur(20px)",
-      borderBottom: "1px solid rgba(255,255,255,0.05)",
-    }}>
-      <a href="#hero" style={{ textDecoration: "none" }}>
-        <span style={{
-          fontSize: "1.1rem", fontWeight: 700, letterSpacing: "0.1em",
-          background: "linear-gradient(135deg, #00d4ff, #bd93f9)",
-          WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-        }}>KL</span>
-      </a>
-      <div style={{ display: "flex", gap: 32, alignItems: "center" }}>
-        {links.map(s => (
-          <a key={s} href={`#${s}`} style={{
-            textDecoration: "none", fontSize: "0.82rem", letterSpacing: "0.1em",
-            textTransform: "uppercase", fontWeight: 500,
-            color: active === s ? "#00d4ff" : "rgba(255,255,255,0.45)",
-            transition: "color 0.3s",
-          }}>{s}</a>
+    <div className="banner">
+      <div className="banner-track" style={{ animationPlayState: animated ? "running" : "paused" }}>
+        {repeated.map((_, i) => (
+          <span key={i} className="banner-text">
+            {text}<span className="banner-dot">◆</span>
+          </span>
+        ))}
+        {repeated.map((_, i) => (
+          <span key={`b${i}`} className="banner-text">
+            {text}<span className="banner-dot">◆</span>
+          </span>
         ))}
       </div>
-    </nav>
-  );
-}
-
-function GlassCard({ children, style = {}, className = "" }) {
-  return (
-    <div className={className} style={{
-      background: "rgba(255,255,255,0.03)",
-      border: "1px solid rgba(255,255,255,0.07)",
-      borderRadius: 16,
-      backdropFilter: "blur(10px)",
-      padding: "28px 32px",
-      ...style,
-    }}>
-      {children}
     </div>
   );
 }
 
-function SectionLabel({ children }) {
+function Header({ onContactClick }) {
   return (
-    <div style={{
-      display: "flex", alignItems: "center", gap: 16, marginBottom: 56,
-    }}>
-      <div style={{ height: 1, flex: 1, background: "rgba(255,255,255,0.08)" }} />
-      <span style={{
-        fontSize: "0.72rem", letterSpacing: "0.25em", textTransform: "uppercase",
-        color: "#00d4ff", fontWeight: 600,
-      }}>{children}</span>
-      <div style={{ height: 1, flex: 1, background: "rgba(255,255,255,0.08)" }} />
-    </div>
+    <header id="header">
+      <div className="logo" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>KL</div>
+      <nav className="nav-right">
+        <a href="#projects" className="nav-link">Work</a>
+        <a href="#contact" className="nav-link">Contact</a>
+        <button className="btn-contact" onClick={onContactClick}>
+          Get in touch
+        </button>
+      </nav>
+    </header>
   );
 }
 
-function Tag({ children, color = "#00d4ff" }) {
+function HeroSection({ ready }) {
   return (
-    <span style={{
-      display: "inline-block",
-      padding: "3px 10px",
-      background: color + "15",
-      border: `1px solid ${color}30`,
-      borderRadius: 6,
-      fontSize: "0.72rem",
-      color,
-      fontWeight: 500,
-      marginRight: 6,
-      marginBottom: 6,
-      letterSpacing: "0.05em",
-    }}>{children}</span>
-  );
-}
+    <section id="hero">
+      <h1
+        className="hero-name"
+        style={{
+          opacity: ready ? 1 : 0,
+          transform: ready ? "none" : "translateY(20px)",
+          transition: "opacity 1s ease 0.3s, transform 1s ease 0.3s",
+        }}
+      >
+        {CONTENT.firstName}
+        <br />
+        Loun.
+      </h1>
 
-// ── Sections ──────────────────────────────────────────────────────────────────
+      <div
+        className="hero-banner-wrap"
+        style={{
+          opacity: ready ? 1 : 0,
+          transition: "opacity 0.8s ease 0.9s",
+        }}
+      >
+        <Banner text={CONTENT.role} />
+      </div>
 
-function HeroSection() {
-  const [typed, setTyped] = useState("");
-  const full = P.title;
-
-  useEffect(() => {
-    let i = 0;
-    const iv = setInterval(() => {
-      setTyped(full.slice(0, i + 1));
-      i++;
-      if (i >= full.length) clearInterval(iv);
-    }, 80);
-    return () => clearInterval(iv);
-  }, []);
-
-  return (
-    <section id="hero" style={{
-      minHeight: "100vh",
-      display: "flex",
-      flexDirection: "column",
-      justifyContent: "center",
-      alignItems: "flex-start",
-      padding: "0 10vw",
-      position: "relative",
-    }}>
-      <div style={{ animation: "fadeUp 1s ease 0.2s both" }}>
-        <div style={{
-          fontSize: "0.8rem", letterSpacing: "0.3em", textTransform: "uppercase",
-          color: "#00d4ff", marginBottom: 20, fontWeight: 500,
-        }}>
-          <span style={{ marginRight: 10, opacity: 0.5 }}>▸</span>
-          {P.location}
-        </div>
-
-        <h1 style={{
-          fontSize: "clamp(3rem, 9vw, 7rem)",
-          fontWeight: 800,
-          lineHeight: 1.0,
-          letterSpacing: "-0.03em",
-          margin: 0,
-          background: "linear-gradient(135deg, #ffffff 0%, #94a3b8 100%)",
-          WebkitBackgroundClip: "text",
-          WebkitTextFillColor: "transparent",
-        }}>
-          {P.name}
-        </h1>
-
-        <div style={{
-          fontSize: "clamp(1.1rem, 3vw, 1.8rem)",
-          color: "#00d4ff",
-          fontWeight: 400,
-          marginTop: 16,
-          minHeight: "2.2rem",
-          fontFamily: "'JetBrains Mono', monospace",
-        }}>
-          {typed}
-          <span style={{ animation: "blink 1s step-end infinite", marginLeft: 2 }}>_</span>
-        </div>
-
-        <p style={{
-          fontSize: "1rem",
-          color: "rgba(255,255,255,0.4)",
-          marginTop: 12,
-          letterSpacing: "0.15em",
-          textTransform: "uppercase",
-          fontWeight: 400,
-        }}>
-          {P.subtitle}
-        </p>
-
-        <div style={{ display: "flex", gap: 16, marginTop: 48 }}>
-          <a href="#projects" style={{
-            padding: "14px 36px",
-            background: "linear-gradient(135deg, #00d4ff, #0080ff)",
-            borderRadius: 8,
-            color: "#050510",
-            textDecoration: "none",
-            fontWeight: 700,
-            fontSize: "0.88rem",
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            transition: "opacity 0.2s, transform 0.2s",
-          }}
-          onMouseEnter={e => { e.currentTarget.style.opacity = "0.85"; e.currentTarget.style.transform = "translateY(-2px)"; }}
-          onMouseLeave={e => { e.currentTarget.style.opacity = "1"; e.currentTarget.style.transform = ""; }}>
-            View Work
-          </a>
-          <a href="#contact" style={{
-            padding: "14px 36px",
-            background: "transparent",
-            border: "1px solid rgba(255,255,255,0.15)",
-            borderRadius: 8,
-            color: "rgba(255,255,255,0.7)",
-            textDecoration: "none",
-            fontWeight: 500,
-            fontSize: "0.88rem",
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            transition: "border-color 0.2s, color 0.2s, transform 0.2s",
-          }}
-          onMouseEnter={e => { e.currentTarget.style.borderColor = "#00d4ff"; e.currentTarget.style.color = "#00d4ff"; e.currentTarget.style.transform = "translateY(-2px)"; }}
-          onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.15)"; e.currentTarget.style.color = "rgba(255,255,255,0.7)"; e.currentTarget.style.transform = ""; }}>
-            Contact
-          </a>
-        </div>
-
-        {/* Scroll indicator */}
-        <div style={{
-          position: "absolute", bottom: 40, left: "50%", transform: "translateX(-50%)",
-          display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
-          color: "rgba(255,255,255,0.25)", fontSize: "0.7rem", letterSpacing: "0.15em",
-          textTransform: "uppercase",
-        }}>
-          <span>Scroll</span>
-          <div style={{
-            width: 1, height: 50,
-            background: "linear-gradient(to bottom, rgba(0,212,255,0.5), transparent)",
-            animation: "float 2s ease-in-out infinite",
-          }} />
-        </div>
+      <div className="scroll-icon">
+        <span>Scroll</span>
+        <div className="scroll-line" />
       </div>
     </section>
   );
 }
 
-function AboutSection() {
+function AboutSection({ scrollPct }) {
   return (
-    <section id="about" style={{ padding: "120px 10vw", minHeight: "60vh" }}>
-      <SectionLabel>About</SectionLabel>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48, alignItems: "center" }}>
-        <div className="reveal-left">
-          <h2 style={{
-            fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 700,
-            lineHeight: 1.15, color: "#fff", marginBottom: 24, letterSpacing: "-0.02em",
-          }}>
-            Building systems that{" "}
-            <span style={{
-              background: "linear-gradient(135deg, #00d4ff, #bd93f9)",
-              WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-            }}>matter</span>
-          </h2>
-          <p style={{
-            fontSize: "1.05rem", color: "rgba(255,255,255,0.5)",
-            lineHeight: 1.8, fontWeight: 400,
-          }}>
-            {P.about}
+    <section id="about" style={{ background: "transparent", minHeight: "100vh" }}>
+      <div className="about-grid">
+        {/* Details box */}
+        <div className="glass-box reveal" style={{ transitionDelay: "0s" }}>
+          <div className="box-label">About</div>
+          <div className="box-title">{CONTENT.firstName}<br /><span style={{ color: "rgba(255,255,255,0.4)" }}>{CONTENT.location}</span></div>
+          <p className="box-text">{CONTENT.about}</p>
+        </div>
+
+        {/* Services box */}
+        <div className="glass-box reveal" style={{ transitionDelay: "0.12s" }}>
+          <div className="box-label">Services</div>
+          <ul className="services-list">
+            {CONTENT.services.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </div>
+
+        {/* Experience box */}
+        <div className="glass-box reveal" style={{ transitionDelay: "0.24s" }}>
+          <div className="box-label">Experience</div>
+          <div className="box-title">Software Engineer</div>
+          <p className="box-text" style={{ marginBottom: 12 }}>
+            <span style={{ color: "var(--cyan)" }}>FirstBank</span>
+            <span style={{ color: "rgba(255,255,255,0.3)" }}> · 2024 — Present</span>
+          </p>
+          <p className="box-text">
+            Develop and support Java-based backend services in a financial environment.
+            Bridging mainframe COBOL workflows with modern Spring Boot microservices.
           </p>
         </div>
 
-        <div className="reveal-right" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {[
-            { label: "Java / Spring Boot", value: 85, color: "#00d4ff" },
-            { label: "REST APIs / Microservices", value: 80, color: "#bd93f9" },
-            { label: "React / Full-Stack", value: 72, color: "#ff79c6" },
-            { label: "COBOL / Mainframe", value: 70, color: "#50fa7b" },
-            { label: "Cloud / DevOps", value: 60, color: "#ffb86c" },
-          ].map(({ label, value, color }) => (
-            <div key={label}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                <span style={{ fontSize: "0.82rem", color: "rgba(255,255,255,0.6)", fontWeight: 500 }}>{label}</span>
-                <span style={{ fontSize: "0.75rem", color, fontWeight: 600 }}>{value}%</span>
-              </div>
-              <div style={{ height: 3, background: "rgba(255,255,255,0.06)", borderRadius: 2, overflow: "hidden" }}>
-                <div style={{
-                  height: "100%", width: `${value}%`,
-                  background: `linear-gradient(90deg, ${color}, ${color}88)`,
-                  borderRadius: 2,
-                  transition: "width 1.2s ease",
-                }} />
-              </div>
-            </div>
-          ))}
+        {/* Education box */}
+        <div className="glass-box reveal" style={{ transitionDelay: "0.36s" }}>
+          <div className="box-label">Education</div>
+          <div className="box-title">Pomona College</div>
+          <p className="box-text" style={{ marginBottom: 12 }}>
+            <span style={{ color: "var(--cyan)" }}>B.A. Computer Science & Mathematics</span>
+            <span style={{ color: "rgba(255,255,255,0.3)" }}> · 2020 — 2024</span>
+          </p>
+          <p className="box-text">
+            Data structures, algorithms, machine learning, computational statistics, and applied mathematics.
+          </p>
         </div>
       </div>
-    </section>
-  );
-}
 
-function SkillsSection() {
-  const tagColors = ["#00d4ff","#bd93f9","#ff79c6","#50fa7b","#ffb86c","#f1fa8c"];
-  return (
-    <section id="skills" style={{ padding: "120px 10vw" }}>
-      <SectionLabel>Skills</SectionLabel>
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-        gap: 20,
-      }}>
-        {Object.entries(P.skills).map(([cat, items], ci) => (
-          <GlassCard key={cat} className="reveal" style={{ transitionDelay: `${ci * 0.08}s` }}>
-            <div style={{
-              fontSize: "0.7rem", letterSpacing: "0.2em", textTransform: "uppercase",
-              color: tagColors[ci % tagColors.length], fontWeight: 700, marginBottom: 16,
-            }}>
-              {cat}
-            </div>
-            <div>
-              {items.map(sk => (
-                <Tag key={sk} color={tagColors[ci % tagColors.length]}>{sk}</Tag>
-              ))}
-            </div>
-          </GlassCard>
-        ))}
-      </div>
+      {/* Large scroll percentage counter (like original) */}
+      <div className="progress-count">{Math.round(scrollPct * 100)}</div>
     </section>
   );
 }
 
 function ProjectsSection() {
   return (
-    <section id="projects" style={{ padding: "120px 10vw" }}>
-      <SectionLabel>Projects</SectionLabel>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 24 }}>
-        {P.projects.map((proj, i) => (
-          <GlassCard key={proj.name} className="reveal" style={{
-            transitionDelay: `${i * 0.1}s`,
-            borderTop: `2px solid ${proj.color}`,
-            position: "relative",
-            overflow: "hidden",
-            cursor: "default",
-          }}>
-            {/* Glow accent */}
-            <div style={{
-              position: "absolute", top: 0, left: 0, right: 0, height: 60,
-              background: `radial-gradient(ellipse at top, ${proj.color}18, transparent)`,
-              pointerEvents: "none",
-            }} />
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
-              <h3 style={{
-                fontSize: "1.15rem", fontWeight: 700, color: "#fff",
-                letterSpacing: "-0.01em",
-              }}>{proj.name}</h3>
-              <div style={{
-                width: 8, height: 8, borderRadius: "50%",
-                background: proj.color,
-                boxShadow: `0 0 8px ${proj.color}`,
-                marginTop: 6,
-                flexShrink: 0,
-              }} />
-            </div>
-            <div style={{ marginBottom: 14 }}>
-              {proj.tech.map(t => <Tag key={t} color={proj.color}>{t}</Tag>)}
-            </div>
-            <p style={{
-              fontSize: "0.87rem", color: "rgba(255,255,255,0.45)",
-              lineHeight: 1.75, fontWeight: 400,
-            }}>{proj.desc}</p>
-          </GlassCard>
-        ))}
+    <section id="projects">
+      <div className="section-label">Selected Work</div>
+
+      <div style={{ marginBottom: 32 }}>
+        <Banner text="Projects · Portfolio · Engineering" animated />
       </div>
-    </section>
-  );
-}
 
-function ExperienceSection() {
-  return (
-    <section id="experience" style={{ padding: "120px 10vw" }}>
-      <SectionLabel>Experience</SectionLabel>
-      <div style={{ maxWidth: 720 }}>
-        {P.experience.map((exp, i) => (
-          <div key={i} className="reveal" style={{ position: "relative", paddingLeft: 32 }}>
-            {/* Timeline line */}
-            <div style={{
-              position: "absolute", left: 0, top: 8, bottom: 0,
-              width: 1, background: "rgba(0,212,255,0.2)",
-            }} />
-            <div style={{
-              position: "absolute", left: -4, top: 6,
-              width: 9, height: 9, borderRadius: "50%",
-              background: "#00d4ff",
-              boxShadow: "0 0 12px #00d4ff",
-            }} />
-
-            <div style={{ marginBottom: 8 }}>
-              <h3 style={{ fontSize: "1.25rem", fontWeight: 700, color: "#fff", marginBottom: 4 }}>
-                {exp.role}
-              </h3>
-              <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 20 }}>
-                <span style={{ color: "#00d4ff", fontWeight: 600, fontSize: "0.9rem" }}>{exp.company}</span>
-                <span style={{ color: "rgba(255,255,255,0.25)", fontSize: "0.8rem" }}>·</span>
-                <span style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.82rem" }}>{exp.period}</span>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 40 }}>
-              {exp.points.map((pt, j) => (
-                <div key={j} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                  <span style={{ color: "#00d4ff", flexShrink: 0, marginTop: 2, fontSize: "0.75rem" }}>▸</span>
-                  <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.9rem", lineHeight: 1.7 }}>{pt}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-
-        {/* Education inline */}
-        {P.education.map((edu, i) => (
-          <div key={i} className="reveal" style={{ position: "relative", paddingLeft: 32, marginTop: 24 }}>
-            <div style={{
-              position: "absolute", left: 0, top: 8, bottom: 0,
-              width: 1, background: "rgba(189,147,249,0.2)",
-            }} />
-            <div style={{
-              position: "absolute", left: -4, top: 6,
-              width: 9, height: 9, borderRadius: "50%",
-              background: "#bd93f9",
-              boxShadow: "0 0 12px #bd93f9",
-            }} />
-            <div style={{ marginBottom: 8 }}>
-              <h3 style={{ fontSize: "1.15rem", fontWeight: 700, color: "#fff", marginBottom: 4 }}>
-                {edu.degree}
-              </h3>
-              <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 16 }}>
-                <span style={{ color: "#bd93f9", fontWeight: 600, fontSize: "0.9rem" }}>{edu.school}</span>
-                <span style={{ color: "rgba(255,255,255,0.25)", fontSize: "0.8rem" }}>·</span>
-                <span style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.82rem" }}>{edu.period}</span>
-              </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {edu.highlights.map((h, j) => (
-                <div key={j} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                  <span style={{ color: "#bd93f9", flexShrink: 0, marginTop: 2, fontSize: "0.75rem" }}>▸</span>
-                  <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.9rem", lineHeight: 1.7 }}>{h}</span>
-                </div>
+      <div className="projects-grid">
+        {CONTENT.projects.map((p, i) => (
+          <div key={p.name} className="project-card reveal" style={{ transitionDelay: `${i * 0.08}s` }}>
+            <div className="card-num">{String(i + 1).padStart(2, "0")}</div>
+            <h3 className="card-name">{p.name}</h3>
+            <p className="card-desc">{p.desc}</p>
+            <div>
+              {p.tech.map((t) => (
+                <span key={t} className="tag">{t}</span>
               ))}
             </div>
           </div>
@@ -773,146 +690,140 @@ function ExperienceSection() {
 }
 
 function ContactSection() {
-  const links = [
-    { label: "GitHub",   value: "KvnLun",            href: P.github,   color: "#00d4ff" },
-    { label: "Email",    value: "kvn.loun@gmail.com", href: `mailto:${P.email}`, color: "#bd93f9" },
-    { label: "LinkedIn", value: "kevin-loun",         href: P.linkedin, color: "#ff79c6" },
-  ];
-
   return (
-    <section id="contact" style={{ padding: "120px 10vw 160px" }}>
-      <SectionLabel>Contact</SectionLabel>
-      <div style={{ textAlign: "center", maxWidth: 560, margin: "0 auto" }}>
-        <h2 className="reveal" style={{
-          fontSize: "clamp(2rem, 5vw, 3.5rem)", fontWeight: 700,
-          lineHeight: 1.15, color: "#fff", letterSpacing: "-0.03em", marginBottom: 16,
-        }}>
-          Let's build something{" "}
-          <span style={{
-            background: "linear-gradient(135deg, #00d4ff, #bd93f9)",
-            WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
-          }}>great</span>
+    <>
+      <section id="contact">
+        <h2 className="contact-title">
+          Let's work<br />
+          <span className="highlight">together.</span>
         </h2>
-        <p className="reveal" style={{
-          color: "rgba(255,255,255,0.35)", fontSize: "1rem",
-          lineHeight: 1.7, marginBottom: 48,
-        }}>
-          Open to opportunities, collaborations, or just a good conversation about Java and distributed systems.
-        </p>
 
-        <div className="reveal" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {links.map(({ label, value, href, color }) => (
-            <a key={label} href={href} target="_blank" rel="noreferrer" style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "18px 28px",
-              background: "rgba(255,255,255,0.03)",
-              border: "1px solid rgba(255,255,255,0.07)",
-              borderRadius: 12,
-              textDecoration: "none",
-              color: "inherit",
-              transition: "border-color 0.2s, background 0.2s, transform 0.2s",
-            }}
-            onMouseEnter={e => {
-              e.currentTarget.style.borderColor = color + "50";
-              e.currentTarget.style.background = color + "08";
-              e.currentTarget.style.transform = "translateY(-2px)";
-            }}
-            onMouseLeave={e => {
-              e.currentTarget.style.borderColor = "rgba(255,255,255,0.07)";
-              e.currentTarget.style.background = "rgba(255,255,255,0.03)";
-              e.currentTarget.style.transform = "";
-            }}>
-              <span style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.3)", letterSpacing: "0.15em", textTransform: "uppercase" }}>
-                {label}
-              </span>
-              <span style={{ fontSize: "0.9rem", color, fontWeight: 500 }}>{value}</span>
-              <span style={{ color: "rgba(255,255,255,0.2)", fontSize: "0.8rem" }}>→</span>
+        <div className="contact-links">
+          {[
+            { label: "Email",    href: `mailto:${CONTENT.contact.email}`,                  val: CONTENT.contact.email },
+            { label: "GitHub",   href: `https://${CONTENT.contact.github}`,                val: CONTENT.contact.github },
+            { label: "LinkedIn", href: `https://${CONTENT.contact.linkedin}`,              val: CONTENT.contact.linkedin },
+          ].map(({ label, href, val }) => (
+            <a key={label} className="contact-link" href={href} target="_blank" rel="noreferrer">
+              <span>{label}</span>
+              <span style={{ color: "rgba(255,255,255,0.3)" }}>·</span>
+              <span style={{ fontSize: 11, color: "var(--cyan)", fontWeight: 500 }}>{val}</span>
+              <span className="link-arrow">↗</span>
             </a>
           ))}
         </div>
-      </div>
+      </section>
 
-      {/* Footer */}
-      <div style={{
-        marginTop: 100, paddingTop: 32,
-        borderTop: "1px solid rgba(255,255,255,0.05)",
-        display: "flex", justifyContent: "space-between", alignItems: "center",
-        color: "rgba(255,255,255,0.2)", fontSize: "0.78rem",
-      }}>
+      <footer id="footer">
         <span>© 2025 Kevin Loun</span>
-        <span>Built with React + Three.js</span>
-      </div>
-    </section>
+        <span>Built with React · Three.js</span>
+      </footer>
+    </>
   );
-}
-
-// ── Nav active section tracker ────────────────────────────────────────────────
-function useActiveSection(ids) {
-  const [active, setActive] = useState(ids[0]);
-  useEffect(() => {
-    const obs = new IntersectionObserver(
-      entries => {
-        for (const e of entries) {
-          if (e.isIntersecting) setActive(e.target.id);
-        }
-      },
-      { rootMargin: "-40% 0px -55% 0px" }
-    );
-    ids.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) obs.observe(el);
-    });
-    return () => obs.disconnect();
-  }, [ids]);
-  return active;
 }
 
 // ── App ───────────────────────────────────────────────────────────────────────
 export default function App() {
   const canvasRef = useRef(null);
-  const active    = useActiveSection(["hero", "about", "skills", "projects", "experience", "contact"]);
+  const sceneRef  = useRef(null);
+  const lenisRef  = useRef(null);
 
-  useEffect(() => {
-    if (!canvasRef.current) return;
-    const cleanup = initThreeScene(canvasRef.current);
-    return cleanup;
+  const [ready, setReady]   = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
+
+  // Preloader done → start everything
+  const onPreloaderDone = useCallback(() => {
+    setReady(true);
   }, []);
 
-  useReveal();
+  // Boot Three.js scene
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    sceneRef.current = initScene(canvasRef.current);
+    return () => sceneRef.current?.destroy();
+  }, []);
+
+  // Lenis smooth scroll + scroll tracking
+  useEffect(() => {
+    if (!ready) return;
+
+    const lenis = new Lenis({ lerp: 0.1, smoothWheel: true });
+    lenisRef.current = lenis;
+
+    const onRaf = (time) => {
+      lenis.raf(time);
+      requestAnimationFrame(onRaf);
+    };
+    requestAnimationFrame(onRaf);
+
+    lenis.on("scroll", ({ progress }) => {
+      // Calculate per-section scroll progress
+      const docH   = document.body.scrollHeight - window.innerHeight;
+      const scrollY = progress * docH;
+
+      const heroH    = document.getElementById("hero")?.offsetHeight    ?? window.innerHeight;
+      const aboutEl  = document.getElementById("about");
+      const aboutTop = aboutEl ? aboutEl.offsetTop : heroH;
+      const aboutH   = aboutEl?.offsetHeight ?? window.innerHeight;
+      const contactEl  = document.getElementById("contact");
+      const contactTop = contactEl ? contactEl.offsetTop : 0;
+
+      const aboutPct   = Math.max(0, Math.min(1, (scrollY - aboutTop + window.innerHeight * 0.3) / aboutH));
+      const contactPct = Math.max(0, Math.min(1, (scrollY - contactTop + window.innerHeight * 0.5) / (window.innerHeight * 0.8)));
+
+      setScrollPct(progress);
+      sceneRef.current?.updateScroll(progress, aboutPct, contactPct);
+    });
+
+    // IntersectionObserver for reveals
+    const reveals = document.querySelectorAll(".reveal, .reveal-clip");
+    const obs = new IntersectionObserver(
+      (entries) => entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("visible"); }),
+      { threshold: 0.1 }
+    );
+    reveals.forEach(el => obs.observe(el));
+
+    return () => {
+      lenis.destroy();
+      obs.disconnect();
+    };
+  }, [ready]);
+
+  const scrollToContact = useCallback(() => {
+    document.getElementById("contact")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
 
   return (
-    <div style={{ background: "#050510", minHeight: "100vh", position: "relative" }}>
-      {/* Three.js canvas — fixed behind everything */}
+    <>
+      {/* Google Fonts */}
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;700;900&display=swap');`}</style>
+
+      <Preloader onDone={onPreloaderDone} />
+
+      {/* Fixed Three.js canvas */}
       <canvas
         ref={canvasRef}
         style={{
           position: "fixed",
           top: 0, left: 0,
           width: "100vw", height: "100vh",
-          zIndex: 0,
+          zIndex: -1,
           display: "block",
         }}
       />
 
-      {/* Radial gradient overlay to ease content readability */}
-      <div style={{
-        position: "fixed",
-        top: 0, left: 0, right: 0, bottom: 0,
-        background: "radial-gradient(ellipse at center, rgba(5,5,16,0) 0%, rgba(5,5,16,0.5) 100%)",
-        zIndex: 1,
-        pointerEvents: "none",
-      }} />
+      {ready && (
+        <>
+          <Header onContactClick={scrollToContact} />
 
-      {/* All HTML content sits above canvas */}
-      <div style={{ position: "relative", zIndex: 2 }}>
-        <Nav active={active} />
-        <HeroSection />
-        <AboutSection />
-        <SkillsSection />
-        <ProjectsSection />
-        <ExperienceSection />
-        <ContactSection />
-      </div>
-    </div>
+          <main>
+            <HeroSection ready={ready} />
+            <AboutSection scrollPct={scrollPct} />
+            <ProjectsSection />
+            <ContactSection />
+          </main>
+        </>
+      )}
+    </>
   );
 }
